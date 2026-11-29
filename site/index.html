@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <!-- 허용한 곳의 자원만 불러온다 (connect-src = 중계 서버 주소) -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src https://img.dlsite.jp; connect-src https://today-capsule.nishatodawn.workers.dev; base-uri 'none'; form-action 'none'">
+  <title>오늘의 캡슐</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css?v=11">
+</head>
+<body>
+  <!-- 접속 시 성인 확인 경고창 -->
+  <div id="gate" class="gate" role="dialog" aria-modal="true" aria-labelledby="gate-q">
+    <div class="gate-card">
+      <div class="gate-capsule" aria-hidden="true"><span></span></div>
+      <div id="gate-ask">
+        <p class="gate-title" data-i18n="gateTitle"></p>
+        <p data-i18n="gateBody"></p>
+        <p id="gate-q" class="gate-question" data-i18n="gateQuestion"></p>
+        <p class="gate-note" data-i18n="gateNote"></p>
+        <div class="gate-actions">
+          <button id="gate-yes" class="btn btn-pink" data-i18n="gateYes"></button>
+          <button id="gate-no" class="btn btn-ghost" data-i18n="gateNo"></button>
+        </div>
+      </div>
+      <div id="gate-blocked" hidden>
+        <p class="gate-title" data-i18n="blockedTitle"></p>
+        <p data-i18n="blockedBody"></p>
+      </div>
+      <div class="lang-row gate-lang"></div>
+    </div>
+  </div>
+
+  <div id="app" class="app" hidden>
+    <header class="top">
+      <div>
+        <h1 class="logo"><span class="logo-dot" aria-hidden="true"></span><span data-i18n="siteName"></span></h1>
+        <p class="tagline" data-i18n="tagline"></p>
+      </div>
+      <label class="lang-select">
+        <span class="sr-only" data-i18n="lang"></span>
+        <select id="lang"></select>
+      </label>
+    </header>
+
+    <main>
+      <!-- 오늘의 작품 -->
+      <section class="panel today">
+        <h2 class="panel-title"><span class="star" aria-hidden="true">★</span> <span data-i18n="todayTitle"></span></h2>
+
+        <div class="controls">
+          <fieldset class="chips" id="type-chips">
+            <legend data-i18n="filterType"></legend>
+            <label><input type="radio" name="type" value="voice" checked><span data-i18n="typeVoice"></span></label>
+            <label><input type="radio" name="type" value="manga"><span data-i18n="typeManga"></span></label>
+            <label><input type="radio" name="type" value="both"><span data-i18n="typeBoth"></span></label>
+          </fieldset>
+        </div>
+
+        <div class="stage">
+          <div id="machine" class="machine" aria-hidden="true">
+            <div class="dome">
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div>
+            <div class="body">
+              <div class="knob"><span></span></div>
+              <div class="slot"></div>
+            </div>
+            <div class="drop-capsule"><span class="top-half"></span><span class="bottom-half"></span></div>
+          </div>
+
+          <div id="result" class="result" hidden></div>
+        </div>
+
+        <div class="draw-row">
+          <button id="draw" class="btn btn-big btn-pink" data-i18n="draw"></button>
+          <p id="status" class="status" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <!-- 생일 작품 -->
+      <section class="panel bday">
+        <h2 class="panel-title"><span class="star" aria-hidden="true">♥</span> <span data-i18n="bdayTitle"></span></h2>
+        <p class="desc" data-i18n="bdayDesc"></p>
+        <form id="bday-form" class="bday-form" autocomplete="off">
+          <label class="pill-select"><select id="bday-m" autocomplete="off"></select><span data-i18n="month"></span></label>
+          <label class="pill-select"><select id="bday-d" autocomplete="off"></select><span data-i18n="day"></span></label>
+          <fieldset class="chips small">
+            <label><input type="radio" name="btype" value="voice" checked><span data-i18n="typeVoice"></span></label>
+            <label><input type="radio" name="btype" value="manga"><span data-i18n="typeManga"></span></label>
+            <label><input type="radio" name="btype" value="both"><span data-i18n="typeBoth"></span></label>
+          </fieldset>
+          <button class="btn btn-lav" type="submit" data-i18n="bdayMake"></button>
+        </form>
+        <p class="hint" data-i18n="bdayPrivacy"></p>
+        <div id="bday-out" hidden>
+          <p id="bday-status" class="hint strong" aria-live="polite"></p>
+          <p class="hint" data-i18n="tapToReveal"></p>
+          <div id="bday-grid" class="mini-grid"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <p data-i18n="footerUnofficial"></p>
+      <p data-i18n="footerTrademark"></p>
+      <p data-i18n="footerCopyright"></p>
+      <p data-i18n="footerPrivacy"></p>
+      <p><a href="terms.html" data-i18n="footerTerms"></a></p>
+    </footer>
+  </div>
+
+  <script src="js/config.js?v=12"></script>
+  <script src="js/i18n.js?v=11"></script>
+  <script src="js/app.js?v=10"></script>
+</body>
+</html>
