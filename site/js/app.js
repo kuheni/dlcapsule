@@ -262,11 +262,11 @@
   }
 
   // ---------- 생일 작품 ----------
-  // 해마다 그날 발매된 작품을 중계 서버로 한 해씩 조회해서 한 목록으로 합친다.
+  // 해마다 그날 발매된 작품을 중계 서버가 한 번에 찾아서 한 목록으로 돌려준다.
   // 생일과 결과는 이 페이지의 메모리에만 있고 어디에도 저장하지 않는다.
   let bdayWorks = null;
   let bdayRun = 0;
-  let bdayState = null; // { done, total, failed, finished }
+  let bdayState = null; // { failed, limited, finished }
 
   async function apiPost(path, text) {
     // text/plain 본문이라 날짜가 주소(URL)에 남지 않는다.
@@ -279,37 +279,21 @@
   async function searchBday(m, d, type) {
     const run = ++bdayRun;
     const p = (n) => String(n).padStart(2, "0");
-    const now = new Date();
-    const dates = [];
-    for (let y = now.getFullYear(); y >= 2003; y--) {
-      const dt = new Date(y, m - 1, d);
-      if (dt.getMonth() !== m - 1 || dt > now) continue; // 윤년이 아닌 해의 2/29, 아직 오지 않은 날짜 제외
-      dates.push(`${y}-${p(m)}-${p(d)}`);
-    }
     bdayWorks = [];
-    bdayState = { done: 0, total: dates.length, failed: 0, limited: false, finished: false };
+    bdayState = { failed: 0, limited: false, finished: false };
     $("#bday-out").hidden = false;
     renderBday();
 
-    const queue = [...dates];
-    const worker = async () => {
-      while (queue.length) {
-        const date = queue.shift();
-        try {
-          const r = await apiPost("/birthday", `${date}|${type}`);
-          if (run !== bdayRun) return;
-          bdayWorks.push(...(r.works || []));
-        } catch (e) {
-          if (run !== bdayRun) return;
-          bdayState.failed++;
-          if (e.message === "rate_limited") bdayState.limited = true;
-        }
-        bdayState.done++;
-        renderBday();
-      }
-    };
-    await Promise.all([worker(), worker(), worker(), worker()]); // 동시에 4개 연도씩
-    if (run !== bdayRun) return;
+    try {
+      const r = await apiPost("/birthday", `${p(m)}-${p(d)}|${type}`);
+      if (run !== bdayRun) return;
+      bdayWorks = r.works || [];
+      bdayState.failed = r.failed || 0;
+    } catch (e) {
+      if (run !== bdayRun) return;
+      bdayState.failed = 1;
+      if (e.message === "rate_limited") bdayState.limited = true;
+    }
     bdayState.finished = true;
     renderBday();
   }
@@ -318,7 +302,7 @@
     if (!bdayState) return;
     const s = bdayState;
     let msg;
-    if (!s.finished) msg = t("bdaySearching").replace("{done}", s.done).replace("{total}", s.total);
+    if (!s.finished) msg = t("bdaySearching");
     else if (bdayWorks.length) msg = t("bdayCount").replace("{n}", bdayWorks.length);
     else msg = t("bdayNone");
     if (s.finished && s.failed) msg += " " + t(s.limited ? "tooMany" : "bdayPartial");

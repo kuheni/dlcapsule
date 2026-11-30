@@ -91,32 +91,79 @@ async function randomWork(types) {
   return null;
 }
 
-// 실제로 있는 날짜인지 (2월 30일 같은 날짜 거부, 2003년 이후 ~ 오늘까지)
-function isRealDate(s) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s || "")) return false;
-  const [y, m, d] = s.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d &&
-    y >= 2003 && dt.getTime() <= Date.now() + 86400000;
+const SUBREQ_LIMIT = 48; // 무료 요금제의 요청 1건당 외부 접속 한도(50)보다 조금 낮게
+
+// "MM-DD"가 실제로 있는 월·일인지 (2/29 허용)
+function isMonthDay(s) {
+  if (!/^\d{2}-\d{2}$/.test(s || "")) return false;
+  const [m, d] = s.split("-").map(Number);
+  const dt = new Date(Date.UTC(2000, m - 1, d));
+  return dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
-// 특정 날짜 하루에 발매된 작품 (DLsite 검색 첫 페이지만 사용. robots.txt가 허용하는 범위)
-async function worksOnDate(date, types) {
+// 2003년부터 올해까지, 그 월·일이 실제로 있고 이미 지난 날짜 목록 (최신 연도부터)
+function datesFor(md) {
+  const [m, d] = md.split("-").map(Number);
+  const limit = Date.now() + 86400000; // 시간대 차이를 고려해 하루 여유
+  const out = [];
+  for (let y = new Date().getUTCFullYear() + 1; y >= 2003; y--) {
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (dt.getUTCMonth() !== m - 1 || dt.getTime() > limit) continue;
+    out.push(`${y}-${md}`);
+  }
+  return out;
+}
+
+// 특정 날짜 하루에 발매된 작품 번호 (DLsite 검색 첫 페이지만 사용. robots.txt가 허용하는 범위)
+async function idsOnDate(date, types) {
   let path = `${SEARCH}regist_date_start/${date}/regist_date_end/${date}/`;
   types.forEach((tp, i) => { path += `work_type%5B${i}%5D/${tp}/`; });
   path += "per_page/100/";
-
   const res = await fetch(path, { headers: UA });
   if (!res.ok) throw new Error("dlsite " + res.status);
-  const body = await res.json();
-  const ids = [...new Set((body.search_result || "").match(/RJ\d{6,8}(?=\.html)/g) || [])];
-  if (!ids.length) return [];
+  const text = await res.text(); // JSON을 풀지 않고 작품 번호만 뽑아 처리 시간을 줄인다.
+  return [...new Set(text.match(/RJ\d{6,8}(?=\.html)/g) || [])];
+}
 
-  const info = await fetchInfo(ids.slice(0, BATCH));
-  // DLsite가 날짜 조건을 무시하는 경우를 대비해 발매일이 정확히 그날인 작품만 남긴다.
-  return ids
-    .filter((id) => isShowable(info[id], types) && (info[id].regist_date || "").startsWith(date))
-    .map((id) => pickFields(id, info[id]));
+// 여러 해의 같은 월·일에 발매된 작품을 한 번에 찾는다.
+async function birthdayWorks(md, types) {
+  const dates = datesFor(md);
+  const dateOf = new Map(); // 작품 번호 -> 검색한 날짜
+  let failed = 0;
+
+  const queue = [...dates];
+  const run = async () => {
+    while (queue.length) {
+      const date = queue.shift();
+      try {
+        for (const id of await idsOnDate(date, types)) if (!dateOf.has(id)) dateOf.set(id, date);
+      } catch {
+        failed++;
+      }
+    }
+  };
+  await Promise.all([run(), run(), run(), run()]); // DLsite에 부담을 덜 주려고 동시에 4개 연도씩
+
+  // 모은 작품 번호를 100개씩 묶어서 작품 정보를 조회한다.
+  const ids = [...dateOf.keys()];
+  const maxBatches = Math.max(0, SUBREQ_LIMIT - dates.length);
+  const works = [];
+  for (let i = 0; i < ids.length && i / BATCH < maxBatches; i += BATCH) {
+    const chunk = ids.slice(i, i + BATCH);
+    let info;
+    try {
+      info = await fetchInfo(chunk);
+    } catch {
+      failed++;
+      continue;
+    }
+    // DLsite가 날짜 조건을 무시하는 경우를 대비해 발매일이 정확히 그날인 작품만 남긴다.
+    for (const id of chunk) {
+      const w = info[id];
+      if (isShowable(w, types) && (w.regist_date || "").startsWith(dateOf.get(id))) works.push(pickFields(id, w));
+    }
+  }
+  return { works, failed, total: dates.length };
 }
 
 export default {
@@ -133,12 +180,11 @@ export default {
     }
 
     try {
-      // 생일 작품: 본문에 "YYYY-MM-DD|종류"를 받는다. 주소(URL)에 날짜가 남지 않도록 POST로만 받는다.
+      // 생일 작품: 본문에 "MM-DD|종류"를 받는다. 주소(URL)에 날짜가 남지 않도록 POST로만 받는다.
       if (url.pathname === "/birthday" && request.method === "POST") {
-        const [date, type] = (await request.text()).trim().split("|");
-        if (!isRealDate(date)) return json({ error: "bad_date" }, 400, cors);
-        const works = await worksOnDate(date, TYPES[type] || TYPES.both);
-        return json({ works }, 200, cors);
+        const [md, type] = (await request.text()).trim().split("|");
+        if (!isMonthDay(md)) return json({ error: "bad_date" }, 400, cors);
+        return json(await birthdayWorks(md, TYPES[type] || TYPES.both), 200, cors);
       }
 
       if (request.method !== "GET") return json({ error: "not_found" }, 404, cors);
